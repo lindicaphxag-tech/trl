@@ -1135,6 +1135,27 @@ class TestPrintPromptCompletionsSample(TrlTestCase):
 
 
 class TestSelectiveLogSoftmax(TrlTestCase):
+    @pytest.mark.parametrize("dtype,offset", [(torch.float32, 1e6), (torch.float64, 1e15)])
+    @pytest.mark.parametrize("k", [None, 1, 4])
+    @pytest.mark.parametrize("temperature", [1.0, 0.5])
+    @pytest.mark.parametrize("use_mask", [False, True])
+    def test_cpu_common_logit_shift(self, dtype, offset, k, temperature, use_mask):
+        generator = torch.Generator().manual_seed(13)
+        # Integer logits and power-of-two temperatures preserve exact differences.
+        logits = torch.randint(-4, 5, (3, 5, 37), generator=generator).to(dtype).transpose(0, 1)
+        index = torch.randint(37, logits.shape[:-1] + (() if k is None else (k,)), generator=generator)
+        mask = torch.rand(index.shape, generator=generator) > 0.25 if use_mask else None
+
+        def compute(values):
+            values = values.detach().requires_grad_()
+            out = selective_log_softmax(values, index, temperature=temperature, row_mask=mask)
+            return out.detach(), torch.autograd.grad(out.sum(), values)[0]
+
+        expected, expected_grad = compute(logits)
+        shifted, shifted_grad = compute(logits + offset)
+        torch.testing.assert_close(shifted, expected, rtol=0, atol=0)
+        torch.testing.assert_close(shifted_grad, expected_grad, rtol=0, atol=0)
+
     @pytest.mark.parametrize("dtype", [torch.float64, torch.float32, torch.float16, torch.bfloat16])
     def test_selective_log_softmax(self, dtype):
         """Test selective_log_softmax with logits of different dtypes"""
