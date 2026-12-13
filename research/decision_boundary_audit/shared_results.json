@@ -1,0 +1,1 @@
+{"groups":1000,"tokens":32000,"oracle_max_abs_error":1.7763568394002505e-15,"median_width_ratio":0.3844249648123317,"aggregate_width_ratio":0.42787465923347134,"strictly_tighter":1000,"nonzero_independent_width":1000,"simultaneous_kink_check":true}
