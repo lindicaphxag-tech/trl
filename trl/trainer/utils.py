@@ -582,10 +582,17 @@ def selective_log_softmax(
         index = index.unsqueeze(-1)
 
     if logits.dtype in [torch.float32, torch.float64]:
-        selected_logits = torch.gather(logits, dim=-1, index=index)
-        # loop to reduce peak mem consumption
-        logsumexp_values = torch.stack([torch.logsumexp(lg, dim=-1) for lg in logits])
-        per_token_logps = selected_logits - logsumexp_values.unsqueeze(-1)  # log_softmax(x_i) = x_i - logsumexp(x)
+        # Keep the normalization in centered coordinates: adding a large
+        # common offset must not change the selected log probabilities.
+        # Loop over the leading dimension as in the original memory-saving path.
+        per_token_logps = []
+        for row_logits, row_labels in zip(logits, index, strict=True):
+            shift = row_logits.detach().amax(dim=-1, keepdim=True)
+            shift = torch.where(torch.isfinite(shift), shift, 0.0)
+            centered = row_logits - shift
+            selected = centered.gather(dim=-1, index=row_labels)
+            per_token_logps.append(selected - torch.logsumexp(centered, dim=-1, keepdim=True))
+        per_token_logps = torch.stack(per_token_logps)
     else:
         # logsumexp approach is unstable with bfloat16, fall back to slightly less efficient approach
         per_token_logps = []
